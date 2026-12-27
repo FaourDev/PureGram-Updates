@@ -1,0 +1,37 @@
+name: Publish verified 10.0.2 binaries
+on:
+  push:
+    branches: [delivery-1002]
+    paths: ['delivery/ready']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check the two approved artifacts
+        run: |
+          set -euo pipefail
+          cat delivery/apk.* > PureGram.apk
+          cat delivery/patch.* > PG12.patch
+          echo '98426779404a1425566d59d0cb523be7d68927db44e77e7a49a2e2bb5eab1c03  PureGram.apk' | sha256sum -c -
+          echo '87afa5e25e3752df3f083c22e2526a97891df294a399c0848abde43957ab1207  PG12.patch' | sha256sum -c -
+      - name: Verify uploaded assets and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: FaourDev/PureGram-Updates
+        run: |
+          set -euo pipefail
+          gh release create v10.0.2 PureGram.apk PG12.patch --target main --draft --title 'PureGram 10.0.2' --notes 'Last successful check, release history, copyable build details and three surprises. Use the in-app updater on 10.0.1 for the smaller update. For manual installation use PureGram.apk only.'
+          id=$(gh release view v10.0.2 --json databaseId -q .databaseId)
+          gh api "repos/$GH_REPO/releases/$id/assets" > assets.json
+          for file in PureGram.apk PG12.patch; do
+            hash=$(sha256sum "$file" | cut -d' ' -f1)
+            jq -e --arg f "$file" --arg h "sha256:$hash" 'length == 2 and any(.[]; .name==$f and .digest==$h and .state=="uploaded")' assets.json
+          done
+          gh release edit v10.0.2 --draft=false
+          jq -c '.[]|{name,id,digest,size}' assets.json
